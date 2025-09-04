@@ -3,6 +3,7 @@ use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
 use std::time::Instant;
 
+// Инициализация матрицы случайными числами
 fn initialize_matrix(rows: usize, cols: usize) -> Vec<Vec<i32>> {
     let mut rng = rand::rng();
     (0..rows)
@@ -10,6 +11,7 @@ fn initialize_matrix(rows: usize, cols: usize) -> Vec<Vec<i32>> {
     .collect()
 }
 
+// Последовательное умножение
 fn multiply_matrices_sequential(a: &Vec<Vec<i32>>, b: &Vec<Vec<i32>>) -> Vec<Vec<i32>> {
     let rows = a.len();
     let cols_b = b[0].len();
@@ -28,6 +30,7 @@ fn multiply_matrices_sequential(a: &Vec<Vec<i32>>, b: &Vec<Vec<i32>>) -> Vec<Vec
     result
 }
 
+// Параллельное умножение (аналог Parallel.For)
 fn multiply_matrices_parallel(a: &Vec<Vec<i32>>, b: &Vec<Vec<i32>>) -> Vec<Vec<i32>> {
     let rows = a.len();
     let cols_b = b[0].len();
@@ -49,6 +52,7 @@ fn multiply_matrices_parallel(a: &Vec<Vec<i32>>, b: &Vec<Vec<i32>>) -> Vec<Vec<i
     .collect()
 }
 
+// Расчёт ускорения по формуле Амдала
 fn amdahl_speedup(alpha: f64, p: usize) -> f64 {
     1.0 / (alpha + (1.0 - alpha) / p as f64)
 }
@@ -57,73 +61,39 @@ fn main() {
     let row_count = 200;
     let col_count = 400;
     let col_count2 = 600;
-    let n_experiments = 5;
 
-    let mut alpha_sum = 0.0;
-    let mut error_sum = 0.0;
+    let a = initialize_matrix(row_count, col_count);
+    let b = initialize_matrix(col_count, col_count2);
 
-    for exp in 1..=n_experiments {
-        let a = initialize_matrix(row_count, col_count);
-        let b = initialize_matrix(col_count, col_count2);
+    // Базовое время последовательного варианта
+    println!("Sequential multiplication...");
+    let start = Instant::now();
+    let _ = multiply_matrices_sequential(&a, &b);
+    let seq_time = start.elapsed().as_secs_f64();
+    println!("Time: {:.3} sec", seq_time);
 
-        // sequential baseline
-        let start = Instant::now();
-        let _ = multiply_matrices_sequential(&a, &b);
-        let seq_time = start.elapsed().as_secs_f64();
+    // Тесты на разном числе потоков
+    for &threads in &[1, 2, 4] {
+        let pool = ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap();
 
-        let mut real_results = Vec::new();
+        pool.install(|| {
+            println!("Parallel multiplication with {} threads...", threads);
+            let start = Instant::now();
+            let _ = multiply_matrices_parallel(&a, &b);
+            let par_time = start.elapsed().as_secs_f64();
+            println!("Time: {:.3} sec", par_time);
 
-        for &threads in &[1, 2, 4] {
-            let pool = ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .unwrap();
-            let par_time = pool.install(|| {
-                let start = Instant::now();
-                let _ = multiply_matrices_parallel(&a, &b);
-                start.elapsed().as_secs_f64()
-            });
             let real_speedup = seq_time / par_time;
+            // alpha можно варьировать (например, 0.05–0.1 для замеров)
+            let alpha = 0.05;
+            let ideal = amdahl_speedup(alpha, threads);
             println!(
-                "[Run {}] Threads: {}, time: {:.3} sec, speedup: {:.2}",
-                exp, threads, par_time, real_speedup
+                "Real speedup: {:.2}, Theoretical (alpha={}): {:.2}",
+                     real_speedup, alpha, ideal
             );
-            real_results.push((threads, real_speedup));
-        }
-
-        // подбор alpha для этого прогона
-        let mut best_alpha = 0.0;
-        let mut best_error = f64::MAX;
-        for step in 0..500 {
-            let alpha = step as f64 / 1000.0;
-            let mut error_sum_local = 0.0;
-            for &(p, real) in &real_results {
-                let theoretical = amdahl_speedup(alpha, p);
-                error_sum_local += (theoretical - real).abs();
-            }
-            let avg_error = error_sum_local / real_results.len() as f64;
-            if avg_error < best_error {
-                best_error = avg_error;
-                best_alpha = alpha;
-            }
-        }
-
-        println!(
-            "[Run {}] Best alpha ≈ {:.3}, avg error ≈ {:.3}",
-            exp, best_alpha, best_error
-        );
-
-        alpha_sum += best_alpha;
-        error_sum += best_error;
+        });
     }
-
-    println!(
-        "==============================\nGlobal stats over {} runs:",
-        n_experiments
-    );
-    println!(
-        "Average alpha: {:.3}, average error: {:.3}",
-        alpha_sum / n_experiments as f64,
-        error_sum / n_experiments as f64
-    );
 }
