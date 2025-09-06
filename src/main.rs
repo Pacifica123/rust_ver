@@ -58,42 +58,44 @@ fn amdahl_speedup(alpha: f64, p: usize) -> f64 {
 }
 
 fn main() {
-    let row_count = 200;
+    let row_count = 1000;
     let col_count = 400;
     let col_count2 = 600;
 
     let a = initialize_matrix(row_count, col_count);
     let b = initialize_matrix(col_count, col_count2);
 
-    // Базовое время последовательного варианта
-    println!("Sequential multiplication...");
+    println!("Тест производительности умножения матриц");
+    println!("Размеры матриц: A [{}×{}], B [{}×{}]\n", row_count, col_count, col_count, col_count2);
+
+    println!("Последовательное умножение...");
     let start = Instant::now();
     let _ = multiply_matrices_sequential(&a, &b);
     let seq_time = start.elapsed().as_secs_f64();
-    println!("Time: {:.3} sec", seq_time);
+    println!("  Затраченное время: {:>7.3} сек\n", seq_time);
 
-    // Тесты на разном числе потоков
+    println!("{:<10} | {:>14} | {:>14} | {:>25}", "Потоки", "Время, сек", "Реальное ускорение", "Теоретическое ускорение");
+    println!("{}", "-".repeat(70));
+
     for &threads in &[1, 2, 4] {
         let pool = ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .unwrap();
+            .num_threads(threads)
+            .build()
+            .unwrap();
 
         pool.install(|| {
-            println!("Parallel multiplication with {} threads...", threads);
+            print!("{:<10} | ", threads);
             let start = Instant::now();
             let _ = multiply_matrices_parallel(&a, &b);
             let par_time = start.elapsed().as_secs_f64();
-            println!("Time: {:.3} sec", par_time);
+            print!("{:>14.3} | ", par_time);
 
             let real_speedup = seq_time / par_time;
-            // alpha можно варьировать (например, 0.05–0.1 для замеров)
             let alpha = 0.05;
             let ideal = amdahl_speedup(alpha, threads);
-            println!(
-                "Real speedup: {:.2}, Theoretical (alpha={}): {:.2}",
-                     real_speedup, alpha, ideal
-            );
+            print!("{:>14.2} | {:>25.2}\n", real_speedup, ideal);
         });
     }
+
+    println!("\nПримечание: теоретическое ускорение рассчитано по закону Амдала (alpha = 0.05).");
 }
